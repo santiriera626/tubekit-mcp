@@ -1,0 +1,33 @@
+{
+  "uid": "tubekit-quota",
+  "title": "tubekit — Quota remaining per bucket",
+  "tags": ["tubekit"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Units remaining by bucket",
+      "datasource": "Prometheus",
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "green", "value": 1000 }
+            ]
+          }
+        }
+      },
+      "targets": [
+        {
+          "expr": "tubekit_quota_units_remaining",
+          "legendFormat": "{{bucket_key}}"
+        }
+      ]
+    }
+  ]
+}

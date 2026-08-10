@@ -1,0 +1,50 @@
+# Demo observability stack (ADR D9). Not for production.
+# Bring up with: make demo-stack-up
+# Every port binds to localhost only: Grafana runs with anonymous admin access
+# for demo convenience, so do not re-bind these ports to a public interface.
+services:
+  jaeger:
+    image: jaegertracing/all-in-one:1.57
+    container_name: tubekit-jaeger
+    ports:
+      - "127.0.0.1:16686:16686"   # UI
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+
+  otelcol:
+    image: otel/opentelemetry-collector-contrib:0.101.0
+    container_name: tubekit-otelcol
+    command: ["--config=/etc/otelcol/config.yml"]
+    volumes:
+      - ./docs/grafana/otel-collector-config.yml:/etc/otelcol/config.yml:ro
+    ports:
+      - "127.0.0.1:4317:4317"     # OTLP gRPC in (point TUBEKIT_OTLP_ENDPOINT here)
+      - "127.0.0.1:8889:8889"     # Prometheus scrape of collector-exported metrics
+    depends_on:
+      - jaeger
+
+  prometheus:
+    image: prom/prometheus:v2.52.0
+    container_name: tubekit-prometheus
+    volumes:
+      - ./docs/grafana/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+    depends_on:
+      - otelcol
+
+  grafana:
+    image: grafana/grafana:11.0.0
+    container_name: tubekit-grafana
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: "Admin"
+      GF_SECURITY_ADMIN_PASSWORD: "admin"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./docs/grafana/datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
+      - ./docs/grafana/dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
+      - ./docs/grafana:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus

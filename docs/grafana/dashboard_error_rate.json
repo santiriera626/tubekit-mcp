@@ -1,0 +1,22 @@
+{
+  "uid": "tubekit-errors",
+  "title": "tubekit — Error rate by code",
+  "tags": ["tubekit"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Tool error rate by outcome",
+      "datasource": "Prometheus",
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum by (outcome) (rate(tubekit_tool_calls_total{outcome!=\"ok\"}[5m]))",
+          "legendFormat": "{{outcome}}"
+        }
+      ]
+    }
+  ]
+}

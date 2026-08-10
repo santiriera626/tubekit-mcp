@@ -1,0 +1,93 @@
+name: Deploy
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # Skip on GitHub (public mirror, no deploy secrets there); Gitea Actions
+    # populates github.server_url with the Gitea instance URL, so it still runs.
+    if: github.ref == 'refs/heads/main' && github.server_url != 'https://github.com'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup SSH
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "${{ secrets.DEPLOY_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Install rsync
+        run: apt-get update -qq && apt-get install -y -qq rsync > /dev/null
+
+      - name: Ensure deploy directory exists
+        run: |
+          ssh -i ~/.ssh/id_ed25519 \
+              "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" \
+              "mkdir -p ${{ vars.APP_DIR }}"
+
+      - name: Sync source to server
+        run: |
+          rsync -az --delete \
+            --exclude='.git/' \
+            --exclude='.venv/' \
+            --exclude='__pycache__/' \
+            --exclude='*.db' \
+            --exclude='*.db-journal' \
+            --exclude='*.db-wal' \
+            --exclude='*.db-shm' \
+            --exclude='master.key' \
+            --exclude='.env' \
+            --exclude='.coverage' \
+            --exclude='.pytest_cache/' \
+            --exclude='.mypy_cache/' \
+            --exclude='.ruff_cache/' \
+            -e "ssh -i ~/.ssh/id_ed25519" \
+            ./ \
+            "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:${{ vars.APP_DIR }}/"
+
+      - name: Build, migrate and deploy on server
+        env:
+          APP_DIR: ${{ vars.APP_DIR }}
+        run: |
+          ssh -i ~/.ssh/id_ed25519 \
+              "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" \
+              APP_DIR="$APP_DIR" bash -s << 'ENDSSH'
+          set -e
+          cd "$APP_DIR"
+
+          # Build the ARM64 image natively on the server (runner arch may differ).
+          docker compose -f compose.prod.yaml build
+
+          # Apply DB migrations BEFORE cutting over to the new image, in a
+          # one-off container (same image/env/volumes, removed on exit). The
+          # image bundles migrations/ + alembic.ini; env.py points alembic at
+          # $TUBEKIT_STATE_DB_PATH (=/data/state.db), and -u tubekit (uid 1000)
+          # keeps the DB file owned by the runtime user. `alembic upgrade head`
+          # is idempotent — a no-op when the schema is already current.
+          #
+          # Ordering is deliberate (migrate-before-cutover, fail-closed): if a
+          # migration fails, `set -e` aborts here and the currently-running
+          # container keeps serving on the old image, instead of booting the new
+          # image against an un-migrated DB (the "no such table" 500 we hit when
+          # 0003_create_ingest_uploads shipped without this step).
+          # </dev/null is load-bearing: this whole script reaches bash via
+          # stdin (bash -s << heredoc), and `compose run` keeps stdin attached
+          # even with -T — without the redirect it drains the remaining script,
+          # so the `up -d` cutover below silently never runs (run #100 did
+          # build+migrate, exited 0, and left the old container serving).
+          docker compose -f compose.prod.yaml run --rm -T -u tubekit \
+            tubekit alembic upgrade head < /dev/null
+
+          # Recreate the service with the new image (now on a migrated DB).
+          docker compose -f compose.prod.yaml up -d --remove-orphans
+
+          # Show status.
+          docker compose -f compose.prod.yaml ps
+          ENDSSH

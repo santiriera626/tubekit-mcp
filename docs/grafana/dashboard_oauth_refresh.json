@@ -1,0 +1,22 @@
+{
+  "uid": "tubekit-oauth",
+  "title": "tubekit — OAuth refresh rate per channel",
+  "tags": ["tubekit"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "OAuth refreshes/min by channel and outcome",
+      "datasource": "Prometheus",
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum by (channel, outcome) (rate(tubekit_oauth_refresh_total[1m]))",
+          "legendFormat": "{{channel}} {{outcome}}"
+        }
+      ]
+    }
+  ]
+}

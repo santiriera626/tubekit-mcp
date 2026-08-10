@@ -1,0 +1,132 @@
+# Production deployment — VPN-only MCP server behind Traefik.
+# Deploy procedure (docs/runbooks/vps-deploy.md): rsync repo -> APP_DIR, then
+#   docker compose -f compose.prod.yaml build && up -d   (native ARM64 on host).
+# Persistent state lives in /opt/tubekit (OUTSIDE APP_DIR, untouched by rsync --delete).
+#
+# TUBEKIT_PUBLIC_HOST is host-specific config, NOT in this (public) repo: set it
+# in APP_DIR/.env on the server (e.g. TUBEKIT_PUBLIC_HOST=tubekit.example.com).
+# The deploy rsync --exclude='.env' both skips and protects that file, so it
+# survives every deploy. Compose fails closed if it is missing.
+
+services:
+  tubekit:
+    build: .
+    image: tubekit-mcp:latest
+    container_name: tubekit
+    environment:
+      - TUBEKIT_ENV=prod
+      - TUBEKIT_LOG_LEVEL=INFO
+      - TUBEKIT_LOG_FORMAT=json
+      - TUBEKIT_STATE_DB_PATH=/data/state.db
+      - TUBEKIT_MASTER_KEY_PATH=/data/master.key
+      # Confidential OAuth client creds, required to refresh access tokens at
+      # runtime (the secret is already mounted via /opt/tubekit:/data).
+      - TUBEKIT_OAUTH_CLIENT_SECRETS_PATH=/data/client_secret_desktop.json
+      # Media ingest: clients rsync/scp video files to /opt/tubekit-ingest on the
+      # host, then call upload_video with /ingest/<file>. Drives the
+      # validation_error suggestion when video_path is unreadable.
+      - TUBEKIT_INGEST_DIR=/ingest
+      # Public origin clients reach for the one-time PUT URL. Enables
+      # request_ingest_upload; unset disables brokering (rsync convention only).
+      - TUBEKIT_INGEST_UPLOAD_URL_BASE=https://${TUBEKIT_PUBLIC_HOST:?set TUBEKIT_PUBLIC_HOST in APP_DIR/.env}
+      # Per-file cap for the brokered PUT. Settings already expose it and
+      # .env.example already documents it, but prod never passed it through, so
+      # every deployment was pinned to the 20 GiB default with no way to change
+      # it short of editing the image. Long-form video exceeds that routinely —
+      # an 8 h master at 2560x1440 lands near 33 GB — and the resolution is a
+      # publishing rule upstream, not a knob. Raise it per host in APP_DIR/.env,
+      # together with the disk behind /opt/tubekit-ingest: each pending token can
+      # stage a whole file, so the cap and the free space are one decision.
+      - TUBEKIT_INGEST_MAX_BYTES=${TUBEKIT_INGEST_MAX_BYTES:-21474836480}
+      # How long a brokered upload token stays valid. Same omission as the cap
+      # above, one line down: Settings exposed it, .env.example documented it,
+      # prod never passed it through — so every deployment was pinned to one
+      # hour. The window is not a preference, it is arithmetic against the link:
+      # a 30.8 GB master needs 8.56 MB/s sustained to finish inside 3600 s, and
+      # a 6.7 MB/s uplink died at 77.6 % with nothing to resume — the staging
+      # .part hangs off the token id, so a fresh token restarts at byte zero.
+      # Size the value per host from the largest master over the slowest link
+      # it uploads on, not from a round number.
+      - TUBEKIT_INGEST_UPLOAD_TTL_SECONDS=${TUBEKIT_INGEST_UPLOAD_TTL_SECONDS:-3600}
+      # Traefik's OWN pinned container IP on traefik-public, so uvicorn trusts
+      # Traefik's X-Forwarded-* headers. Without it uvicorn trusts only
+      # 127.0.0.1 and discards them, which seals every audit row with Traefik's
+      # own bridge IP — one constant for every token and every caller — and
+      # leaves the request scheme as http, so absolute redirects go out in
+      # clear text. Read the proxy's address off the host, pin it in the
+      # proxy's compose (ipv4_address) so it survives reboots, then set it in
+      # APP_DIR/.env:
+      #   docker inspect traefik \
+      #     -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}'
+      # Do NOT use the bridge subnet: every container on traefik-public
+      # resolves inside that CIDR, so trusting it lets any of them forge
+      # X-Forwarded-For and choose the audited IP — pin the single proxy
+      # address (see docs/runbooks/vps-deploy.md §8). Unset leaves the
+      # pre-existing (broken but safe) behaviour. Never '*': that lets any
+      # caller forge the header and choose the audited IP.
+      - TUBEKIT_HTTP_FORWARDED_ALLOW_IPS=${TUBEKIT_HTTP_FORWARDED_ALLOW_IPS:-}
+    volumes:
+      # state.db (rw), master.key + channels/ live here; restic backs up /opt/tubekit.
+      - /opt/tubekit:/data
+      # Media ingest drop zone + brokered-upload staging. SIBLING of /opt/tubekit
+      # so transient multi-GB media stays out of the restic backup. Read-WRITE:
+      # the PUT /ingest/<token> endpoint streams uploads into /ingest/.staging/
+      # and atomically publishes verified files here — brokering requires the
+      # container to write where upload_video reads. A host-side systemd timer
+      # handles retention (incl. stale .part files) — see docs/runbooks/vps-deploy.md.
+      - /opt/tubekit-ingest:/ingest
+    networks:
+      - traefik-public
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=traefik-public"
+      - "traefik.http.routers.tubekit.rule=Host(`${TUBEKIT_PUBLIC_HOST:?set TUBEKIT_PUBLIC_HOST in APP_DIR/.env}`)"
+      - "traefik.http.routers.tubekit.entrypoints=websecure"
+      - "traefik.http.routers.tubekit.tls=true"
+      - "traefik.http.routers.tubekit.tls.certresolver=letsencrypt"
+      # These two middlewares are Traefik file-provider config YOU define on the
+      # proxy (they do not ship with this repo) — see the middleware note in
+      # docs/runbooks/vps-deploy.md §8 for a minimal example, or trim the label.
+      - "traefik.http.routers.tubekit.middlewares=vpn-only@file,security-headers@file"
+      - "traefik.http.services.tubekit.loadbalancer.server.port=8080"
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # One-off CLI runner (auth / channels / quota / audit / ingest). Same image,
+  # /data + /ingest mounts and env as `tubekit`, but deliberately WITHOUT the
+  # Traefik labels and WITHOUT the traefik-public network: a
+  # `docker compose run --rm tubekit <cmd>` inherited the router labels and
+  # registered a phantom backend for the ephemeral's lifetime, causing
+  # intermittent ECONNRESET at the gateway (tubekit #26). `profiles: [cli]` keeps
+  # it out of `up -d`; the entrypoint override makes the trailing args a `tubekit`
+  # sub-command. Run one-offs with:
+  #   docker compose -f compose.prod.yaml --profile cli run --rm tubekit-cli <cmd>
+  tubekit-cli:
+    build: .
+    image: tubekit-mcp:latest
+    entrypoint: ["tubekit"]
+    profiles: ["cli"]
+    environment:
+      - TUBEKIT_ENV=prod
+      - TUBEKIT_LOG_LEVEL=INFO
+      - TUBEKIT_LOG_FORMAT=json
+      - TUBEKIT_STATE_DB_PATH=/data/state.db
+      - TUBEKIT_MASTER_KEY_PATH=/data/master.key
+      - TUBEKIT_OAUTH_CLIENT_SECRETS_PATH=/data/client_secret_desktop.json
+      - TUBEKIT_INGEST_DIR=/ingest
+    volumes:
+      - /opt/tubekit:/data
+      - /opt/tubekit-ingest:/ingest
+    # No HTTP server here — the image's healthcheck would probe a port nothing
+    # listens on. `run` ignores healthchecks anyway; disable it to be explicit.
+    healthcheck:
+      disable: true
+    restart: "no"
+
+networks:
+  traefik-public:
+    external: true

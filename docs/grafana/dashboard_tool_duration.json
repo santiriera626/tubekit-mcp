@@ -1,0 +1,26 @@
+{
+  "uid": "tubekit-duration",
+  "title": "tubekit — Tool duration p50/p95",
+  "tags": ["tubekit"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Tool duration quantiles (s)",
+      "datasource": "Prometheus",
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum by (le, tool) (rate(tubekit_tool_duration_seconds_bucket[5m])))",
+          "legendFormat": "p50 {{tool}}"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, tool) (rate(tubekit_tool_duration_seconds_bucket[5m])))",
+          "legendFormat": "p95 {{tool}}"
+        }
+      ]
+    }
+  ]
+}

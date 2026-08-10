@@ -1,0 +1,22 @@
+{
+  "uid": "tubekit-uploads",
+  "title": "tubekit — Uploads per channel",
+  "tags": ["tubekit"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Upload calls/min by channel",
+      "datasource": "Prometheus",
+      "gridPos": { "h": 9, "w": 24, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "sum by (channel) (rate(tubekit_tool_calls_total{tool=\"upload_video\",outcome=\"ok\"}[1m]))",
+          "legendFormat": "{{channel}}"
+        }
+      ]
+    }
+  ]
+}
