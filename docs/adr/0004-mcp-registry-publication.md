@@ -82,9 +82,49 @@ labelled then or never.
 
 ## 3. Consequences
 
+- ✅ **Published 2026-08-10**, both halves, verified off the APIs rather than off
+  the terminal that printed success:
+
+  | | |
+  |---|---|
+  | PyPI | `tubekit-mcp 0.3.0`, `text/markdown`, `mcp-name` marker present in the description |
+  | Registry | `io.github.santiriera626/tubekit-mcp` 0.3.0, one result for `search=tubekit` |
+
+  Then the check that mattered: `uvx --refresh tubekit-mcp` in a clean
+  environment — the path a stranger takes. It fetched from PyPI, installed 105
+  packages and **ran the command**. Without §2.2's alias, this is precisely where
+  it would have answered *executable not found*.
+
+- **The first run fails correctly and presents badly**, and the second half is a
+  real finding. Correctly: no master key, so it refuses to start rather than
+  inventing one — the property that keeps OAuth tokens encrypted at rest.
+  Badly: as an unhandled `MasterKeyMissingError` traceback, so a reader arriving
+  from the registry sees fifteen lines of Python and concludes the software is
+  broken, and an MCP client that launches it simply watches the process die with
+  nothing to show its user. The actionable line already exists
+  (`run: tubekit auth init-master-key`); it is buried in a stack trace.
+
+  This is the concrete form of the objection that keeps Cline's marketplace off
+  the distribution list, which asks a submitter to confirm they watched a client
+  install the server from the README alone. Evidence now, not suspicion.
+
+  Checked before recording it as worse than it is: `~` **is** expanded —
+  `master_key._resolve` calls `expanduser`. Only the message prints the
+  unresolved path.
+
 - **Publishing to PyPI is irreversible.** A release cannot be deleted, only
-  yanked, and the name is claimed permanently. That is the owner's call and the
-  reason nothing here runs `uv publish`.
+  yanked, and the name is claimed permanently.
+
+- **Trusted Publishing is the better mechanism and is deliberately deferred.**
+  The publish used an account-scoped API token, used once and revoked in the same
+  session. OIDC from GitHub Actions carries no long-lived secret at all and is
+  PyPI's own recommendation, but it needs a release workflow that does not exist,
+  `id-token: write` on a public repository is permanent, and — decisively — a
+  *pending* trusted publisher **does not reserve the name**, while
+  `awesome-mcp-servers`, `server.json` and the README were already pointing at
+  it. Publishing was the only thing that made the name ours. Revisit at 0.4.0 as
+  its own change with its own ADR, so that "how this project releases" is not
+  decided as a side effect of unblocking a directory listing.
 - The sdist was audited before proposing any of this: 329 files, no `state.db`,
   no `master.key`, no `.env`, no `client_secret*.json`. It does ship the full
   repository — tests, CI workflows, `uv.lock` (481 kB of the 556 kB total),
@@ -105,9 +145,13 @@ labelled then or never.
   `server.json`). A release now means bumping all three; the test fails
   otherwise. Deriving them would need a build step for a file the registry reads
   verbatim from the repository.
-- The README does **not** yet document `uvx tubekit-mcp`, because the package is
-  not on PyPI. Documenting an install that does not work is worse than not
-  documenting it. That line lands in the same change as the first publish.
+- The README documents the PyPI install, in this same change, as promised — it
+  had been claiming *"The package is not yet on PyPI"*, which the publish made
+  false. It recommends `uv tool install`, **not** `uvx`: the one-time setup needs
+  the `tubekit` CLI to still exist afterwards, and `uvx` throws the environment
+  away. It also says outright that the server will not start yet and why, so the
+  traceback above is expected rather than alarming — a stopgap for the message,
+  not a substitute for fixing it.
 - Cline's marketplace is deliberately not being submitted to yet: it asks the
   submitter to confirm they watched Cline install the server from the README
   alone, which today means a Fernet key and a migrated database. A submission

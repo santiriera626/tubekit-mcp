@@ -87,7 +87,23 @@ themselves are in
 
 ### Install
 
-The package is not yet on PyPI; install from source:
+From PyPI:
+
+```bash
+uv tool install tubekit-mcp   # installs the tubekit / tubekit-mcp-* commands
+```
+
+Use `uv tool install`, not `uvx`, for a real setup: the one-time steps below need
+the `tubekit` CLI to still be there afterwards. `uvx tubekit-mcp` runs the stdio
+server from a throwaway environment, which is what an MCP client's config points
+at once the setup is done.
+
+**The server will not start yet, and that is deliberate** — it refuses to run
+without a master key rather than inventing one, since that key is what encrypts
+your OAuth tokens at rest. [One-time setup](#one-time-setup) below is the two
+commands that fix it.
+
+Or from source, for development:
 
 ```bash
 git clone https://github.com/santiriera626/tubekit-mcp.git tubekit-mcp && cd tubekit-mcp
