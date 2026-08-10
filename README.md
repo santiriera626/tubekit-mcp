@@ -1,3 +1,9 @@
+<!-- mcp-name: io.github.santiriera626/tubekit-mcp -->
+<!-- ^ Proof of ownership for the MCP Registry, which reads it from the PyPI
+     description (this file). Do not remove, reword or glue it to other text:
+     the token must be followed by a boundary. Guarded by
+     tests/unit/test_registry_metadata.py. -->
+
 # tubekit-mcp
 
 Compliance-aware [Model Context Protocol](https://modelcontextprotocol.io)
@@ -14,6 +20,8 @@ server for YouTube publishing, analytics, and creator insights — every action
 Claude Code, …) and the assistant can then publish and manage videos on a
 YouTube channel **on your behalf**, with compliance checks, quota accounting,
 idempotent uploads and a tamper-evident audit log on every state-changing call.
+Licensed under [FSL-1.1-MIT](LICENSE.md) — run and self-host it freely,
+commercially or not; each release becomes plain MIT two years after publication.
 
 ## Architecture
 

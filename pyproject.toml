@@ -72,6 +72,11 @@ dev = [
 
 [project.scripts]
 tubekit             = "tubekit.cli.__main__:app"
+# `uvx <package>` runs the command named after the package, so this alias is what
+# makes the MCP Registry entry (server.json, runtimeHint "uvx") installable at
+# all. It is deliberately the stdio entry point: that is the transport an MCP
+# client speaks when it launches a local server itself.
+tubekit-mcp         = "tubekit.transport.stdio_main:main"
 tubekit-mcp-stdio   = "tubekit.transport.stdio_main:main"
 tubekit-mcp-http    = "tubekit.transport.http_main:main"
 

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.santiriera626/tubekit-mcp",
+  "title": "tubekit",
+  "description": "Compliance-aware MCP server for YouTube publishing, analytics and creator insights.",
+  "version": "0.3.0",
+  "repository": {
+    "url": "https://github.com/santiriera626/tubekit-mcp",
+    "source": "github"
+  },
+  "websiteUrl": "https://gatecast.sriera.dev/?ref=mcp-registry",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "tubekit-mcp",
+      "version": "0.3.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "TUBEKIT_MASTER_KEY_PATH",
+          "description": "Path to the Fernet key that encrypts stored OAuth tokens at rest. The server refuses to start without one.",
+          "format": "filepath",
+          "default": "~/.config/tubekit/master.key",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "TUBEKIT_OAUTH_CLIENT_SECRETS_PATH",
+          "description": "Path to your own Google Cloud OAuth client JSON. Required to refresh access tokens.",
+          "format": "filepath",
+          "isRequired": true,
+          "isSecret": false
+        },
+        {
+          "name": "TUBEKIT_STATE_DB_PATH",
+          "description": "SQLite file holding the audit log, quota ledger and channel state.",
+          "format": "filepath",
+          "default": "state.db",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}
